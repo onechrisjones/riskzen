@@ -1,0 +1,242 @@
+/* ===== RISK ZEN - STYLES ===== */
+/* PALETTE — Google Maps inspired (light, clean) */
+:root{
+    --bg:#f5f5f5;
+    --surface:#ffffff;
+    --border:#dadce0;
+    --accent:#4285f4;
+    --accent-dark:#3367d6;
+    --accent-rgb:66,133,244;
+    --win:#34a853;
+    --win-rgb:52,168,83;
+    --text:#202124;
+    --dim:#5f6368;
+    --surface-rgb:255,255,255;
+    --map-grad-a:#9dd9eb;
+    --map-grad-b:#c2eaf4;
+    --water-particle:rgba(252,254,255,0.92);
+    --water-particle-b:rgba(248,252,255,0.88);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+
+/* MAP — water layer behind SVG and glow */
+#map-wrap{position:absolute;inset:52px 0 52px 0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#map-wrap svg{position:relative;z-index:1;width:90%;height:90%;max-width:92vw;max-height:calc(100vh - 140px);overflow:visible}
+
+/* Water background: gradient + animated gradient + floating particles (behind everything) */
+.water-bg{position:absolute;inset:0;z-index:0;overflow:visible;pointer-events:none;background:linear-gradient(180deg,var(--map-grad-a),var(--map-grad-b),var(--map-grad-a))}
+.water-bg::before{content:'';position:absolute;inset:-50%;background:linear-gradient(-45deg,var(--map-grad-a),var(--map-grad-b),var(--map-grad-a),var(--map-grad-b));background-size:400% 400%;animation:water-shift 32s ease infinite;opacity:.5}
+.water-bg .particle{position:absolute;width:1.5px;height:1.5px;border-radius:50%;background:var(--water-particle);animation:water-float 22s ease-in-out infinite;will-change:transform,opacity}
+.water-bg .particle:nth-child(odd){background:var(--water-particle-b);width:2px;height:2px;animation-duration:26s}
+.water-bg .particle:nth-child(3n){animation-duration:24s}
+@keyframes water-shift{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
+@keyframes water-float{0%,100%{transform:translate(0,0) scale(1);opacity:.7}25%{transform:translate(10px,-14px) scale(1.12);opacity:.98}50%{transform:translate(-8px,10px) scale(0.92);opacity:.55}75%{transform:translate(12px,10px) scale(1.08);opacity:.9}}
+
+/* Territory glow layer — pulse (opacity) */
+#territory-glows path{animation:glow-pulse 2.8s ease-in-out infinite alternate}
+@keyframes glow-pulse{from{opacity:.55}to{opacity:1}}
+/* Active (current) player's territories — high-contrast pulse */
+#territory-glows path.glow-current-player{animation:glow-pulse-active 0.7s ease-in-out infinite alternate}
+@keyframes glow-pulse-active{from{opacity:.06;filter:brightness(0.5)}to{opacity:1;filter:brightness(1.35)}}
+
+/* TERRITORIES — glow is SVG layer (#territory-glows) behind map, owner color */
+.territory{cursor:pointer;stroke:var(--bg);stroke-width:.6;fill-opacity:.75;transition:fill-opacity .2s,stroke .15s,stroke-width .15s,filter .2s}
+.territory:hover{fill-opacity:1;stroke:#fff;stroke-width:2;filter:brightness(1.15)}
+.territory.sel{fill-opacity:1;stroke:var(--accent)!important;stroke-width:3!important;filter:brightness(1.4)}
+.territory.atk{stroke:var(--accent)!important;stroke-width:2!important;stroke-dasharray:5 3;animation:atk-pulse .7s infinite alternate}
+.territory.frt{stroke:var(--win)!important;stroke-width:2!important;stroke-dasharray:5 3}
+/* Whole continent owned by one player — outline in player color */
+.territory.continent-owned{stroke:var(--continent-stroke,var(--accent))!important;stroke-width:2.2!important}
+@keyframes atk-pulse{from{fill-opacity:.55}to{fill-opacity:.9}}
+
+/* ARMY LABELS (SVG-native) */
+#army-label-group g[data-territory]{opacity:.4;transition:opacity .2s ease}
+#army-label-group g[data-territory].label-hover{opacity:1}
+.army-label-name{font-family:Georgia,'Times New Roman',serif;font-size:8px;font-weight:400;font-style:italic;letter-spacing:0.2em;text-transform:uppercase;fill:#fff;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.army-label-bg{fill:rgba(0,0,0,.5);rx:5;ry:5;pointer-events:none}
+.army-label-text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:9px;font-weight:700;fill:#fff;text-anchor:middle;dominant-baseline:central;pointer-events:none;paint-order:stroke;stroke:#000;stroke-width:0.5}
+
+/* TOP BAR */
+#topbar{position:fixed;top:0;left:0;right:0;height:52px;background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.08);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 16px;z-index:80;gap:12px}
+#phase-display{font-weight:600;font-size:.85rem;white-space:nowrap;flex-shrink:0}
+.phase-steps-wrap{flex:1;display:flex;align-items:center;justify-content:center;min-width:0}
+#phase-steps{width:fit-content}
+#player-emoji-bar{display:flex;gap:6px;margin-left:auto;align-items:center;flex-shrink:0}
+.emoji-pip{font-size:1.4rem;opacity:.5;transition:all .3s;position:relative;display:inline-flex;align-items:center;justify-content:center;width:2rem;height:2rem}
+.emoji-pip.active{opacity:1;transform:scale(1.15);animation:pip-glow 1.5s infinite alternate}
+.emoji-pip .pip-ring{position:absolute;width:2.2rem;height:2.2rem;border-radius:50%;border:2px solid transparent;transition:border-color .3s}
+.emoji-pip.active .pip-ring{border-color:var(--pip-color,var(--accent))}
+@keyframes pip-glow{0%{filter:drop-shadow(0 0 4px var(--pip-color,var(--accent)))}100%{filter:drop-shadow(0 0 10px var(--pip-color,var(--accent)))}}
+
+/* PHASE STEPS — Bulma-style capsule track + sliding pill indicator */
+.phase-steps{position:relative;display:inline-flex;align-items:center;gap:0;padding:4px 6px;background:var(--border);border-radius:9999px;border:1px solid rgba(0,0,0,.06)}
+.phase-steps-indicator{position:absolute;top:4px;bottom:4px;left:6px;width:80px;border-radius:9999px;background:var(--current-player-color,var(--accent));transition:left .25s ease,width .25s ease,opacity .2s ease;z-index:0;pointer-events:none;opacity:0}
+.phase-step{position:relative;z-index:1;display:inline-flex;align-items:center;gap:2px;padding:4px 10px;font-size:.75rem;font-weight:600;color:var(--dim);background:transparent;white-space:nowrap;line-height:1.2}
+.phase-step.active{color:#fff}
+.phase-step.done{color:var(--text);opacity:.6}
+.phase-step-arrow{position:relative;z-index:1;color:var(--dim);font-size:.65rem;margin:0 2px;opacity:.5;flex-shrink:0}
+
+/* TERRITORY ACTION CARD (bottom-left) */
+#terr-card{position:fixed;bottom:60px;left:12px;z-index:85;background:var(--surface);box-shadow:0 4px 20px rgba(0,0,0,.18);border:1px solid var(--border);border-radius:12px;width:300px;max-height:calc(100vh - 140px);overflow:visible;display:none;animation:terr-card-in .2s ease}
+@keyframes terr-card-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+#terr-card .tc-close{position:absolute;top:6px;right:8px;background:none;border:none;color:var(--dim);font-size:1rem;cursor:pointer}
+.tc-header{padding:12px 14px 8px;border-bottom:1px solid var(--border)}
+.tc-header .tc-name{color:var(--accent);font-weight:700;font-size:1rem}
+.tc-header .tc-owner{font-size:.82rem;margin-top:2px}
+.tc-header .tc-stats{font-size:.82rem;color:var(--dim);margin-top:2px}
+.tc-section{padding:10px 14px;border-bottom:1px solid var(--border)}
+.tc-section:last-child{border-bottom:none}
+.tc-section-title{font-size:.7rem;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin-bottom:6px}
+.tc-section .dropdown{width:100%}
+.tc-section .dropdown-trigger{width:100%}
+.tc-section .dropdown-trigger .button{width:100%;justify-content:space-between}
+.tc-section .dropdown-menu{width:100%}
+.tc-section .dropdown-content{max-height:160px;overflow-y:auto}
+.tc-section .dropdown-item{font-size:.85rem;cursor:pointer}
+.tc-section .dropdown-item:hover{background:rgba(var(--accent-rgb),.1);color:var(--accent)}
+
+/* CARD HAND (during reinforce) */
+.tc-cards{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.tc-card-chip{display:inline-flex;align-items:center;gap:3px;font-size:.72rem;padding:3px 8px;border-radius:12px;font-weight:600;border:1px solid var(--border)}
+.tc-card-chip.infantry{background:rgba(var(--win-rgb),.12);border-color:var(--win);color:var(--win)}
+.tc-card-chip.cavalry{background:rgba(168,85,247,.12);border-color:#a855f7;color:#a855f7}
+.tc-card-chip.artillery{background:rgba(var(--accent-rgb),.12);border-color:var(--accent);color:var(--accent)}
+.tc-card-chip.wild{background:rgba(251,191,4,.12);border-color:#fbbc04;color:#b8860b}
+.tc-card-icons{🗡️:infantry;🐴:cavalry;💣:artillery;🌟:wild}
+
+/* Fortify count input */
+.tc-fortify-row{display:flex;align-items:center;gap:6px;margin-top:6px}
+.tc-fortify-row input[type=number]{width:60px;text-align:center;font-weight:600;border-radius:6px;border:1px solid var(--border);padding:4px;font-size:.85rem;background:var(--bg);color:var(--text)}
+
+/* BOTTOM BAR */
+#actionbar{position:fixed;bottom:0;left:0;right:0;height:52px;background:var(--surface);box-shadow:0 -1px 3px rgba(0,0,0,.08);border-top:1px solid var(--border);display:flex;align-items:center;padding:0 16px;z-index:80;gap:12px}
+#action-hint{font-size:.85rem;color:var(--dim)}
+.action-btns{margin-left:auto;display:flex;gap:8px;align-items:center}
+.btn-gold{background:linear-gradient(180deg,var(--accent),var(--accent-dark))!important;color:#fff!important;border:none!important;font-weight:700!important}
+
+/* DICE */
+#dice-display{display:flex;gap:4px;align-items:center}
+.die{width:32px;height:32px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:1rem;box-shadow:0 2px 4px rgba(0,0,0,.4)}
+.die-a{background:linear-gradient(135deg,#fff,#ddd);color:#222;border:2px solid #999}
+.die-d{background:linear-gradient(135deg,var(--accent),var(--accent-dark));color:#111;border:2px solid var(--accent-dark)}
+.die-vs{color:var(--dim);font-size:.75rem;margin:0 2px}
+
+/* LEFT DRAWER */
+#drawer{position:fixed;top:52px;left:0;bottom:52px;width:280px;background:var(--surface);border-right:1px solid var(--border);z-index:90;transform:translateX(-100%);transition:transform .3s ease;overflow-y:auto;padding:16px}
+#drawer.open{transform:translateX(0)}
+.drawer-header{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.drawer-close{background:none;border:none;color:var(--dim);font-size:1.2rem;cursor:pointer;margin-left:auto}
+#drawer-overlay{position:fixed;inset:0;background:rgba(0,0,0,0);z-index:85;display:none}
+#drawer.open~#drawer-overlay{display:block}
+#drawer-toggle{position:fixed;top:52px;left:8px;z-index:75;background:var(--surface);border:1px solid var(--border);color:var(--accent);border-radius:8px;width:34px;height:34px;font-size:1.1rem;cursor:pointer;display:flex;align-items:center;justify-content:center}
+
+/* PLAYER CARDS IN DRAWER */
+.p-card{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;margin-bottom:6px;background:rgba(0,0,0,.03);border:1px solid transparent;transition:all .2s}
+.p-card.current{border-color:var(--accent);background:rgba(var(--accent-rgb),.1)}
+.p-pip{width:14px;height:14px;border-radius:50%;flex-shrink:0;border:2px solid var(--border)}
+.p-emoji{font-size:1.3rem}
+.p-name{font-weight:500;font-size:.9rem}
+.p-stats{font-size:.75rem;color:var(--dim)}
+.p-card.eliminated{opacity:.35;text-decoration:line-through}
+
+/* TOASTS */
+#toasts{position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:200;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:6px}
+.toast{background:var(--surface);color:var(--text);box-shadow:0 2px 12px rgba(0,0,0,.2);border:1px solid var(--border);border-radius:8px;padding:6px 18px;font-size:.85rem;animation:toast-in .3s ease;pointer-events:auto}
+@keyframes toast-in{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:translateY(0)}}
+
+/* DEMO BUTTONS */
+.demo-btn{border-color:var(--border)!important;color:var(--text)!important;font-size:.7rem!important;opacity:.85}
+.demo-btn:hover{border-color:var(--accent)!important;color:var(--accent)!important;opacity:1}
+
+/* ===== DICE OVERLAY ===== */
+#dice-overlay{position:fixed;inset:0;z-index:300;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center}
+#dice-overlay.show{display:flex;animation:dice-overlay-fade .25s ease}
+@keyframes dice-overlay-fade{from{opacity:0}to{opacity:1}}
+
+#dice-modal{display:flex;flex-direction:column;align-items:center;padding:32px 40px;border-radius:20px;background:var(--surface);box-shadow:0 8px 40px rgba(0,0,0,.4);border:1px solid var(--border);animation:dice-modal-in .35s ease}
+@keyframes dice-modal-in{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:scale(1)}}
+
+#dice-attacker,#dice-defender{display:flex;gap:12px}
+#dice-vs{font-size:2rem;line-height:1;margin:8px 0}
+#dice-result{font-weight:700;font-size:1rem;padding:8px 20px;border-radius:24px;margin-top:12px}
+#dice-result.win{background:rgba(var(--win-rgb),.25);color:var(--win);border:1px solid rgba(var(--win-rgb),.4)}
+#dice-result.lose{background:rgba(var(--accent-rgb),.2);color:var(--accent);border:1px solid rgba(var(--accent-rgb),.35)}
+
+.big-die{width:80px;height:80px;border-radius:16px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:2.4rem;box-shadow:0 6px 24px rgba(0,0,0,.4);animation:die-tumble .4s ease-out}
+.big-die.att{background:linear-gradient(145deg,#fff,#eee);color:#1a1a1a;border:2px solid #bbb}
+.big-die.def{background:linear-gradient(145deg,var(--accent),var(--accent-dark));color:#fff;border:2px solid var(--accent-dark)}
+.big-die.rolling{animation:dice-rolling .2s ease-in-out infinite;font-size:2rem;color:var(--dim)}
+#dice-result.rolling{color:var(--dim);background:transparent;border-color:var(--border)}
+@keyframes die-tumble{
+    0%{transform:rotateX(180deg) rotateZ(90deg) scale(.5);opacity:0}
+    50%{transform:rotateX(30deg) rotateZ(-10deg) scale(1.1);opacity:1}
+    100%{transform:rotateX(0) rotateZ(0) scale(1)}
+}
+@keyframes dice-rolling{
+    0%,100%{opacity:.6;transform:scale(1)}
+    50%{opacity:1;transform:scale(1.08)}
+}
+.big-die:nth-child(2){animation-delay:.08s}
+.big-die:nth-child(3){animation-delay:.16s}
+
+/* ===== CONQUEST CARD OVERLAY ===== */
+#card-overlay{position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center}
+#card-overlay.show{display:flex;animation:card-fade .25s ease}
+@keyframes card-fade{from{opacity:0}to{opacity:1}}
+
+#card-modal{display:flex;flex-direction:column;align-items:center}
+#card-inner{width:220px;height:320px;border-radius:16px;padding:24px 20px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;position:relative;overflow:hidden;box-shadow:0 8px 40px rgba(0,0,0,.6),0 0 60px rgba(var(--accent-rgb),.15);animation:card-flip .5s ease}
+@keyframes card-flip{
+    0%{transform:perspective(800px) rotateY(90deg) scale(.8);opacity:0}
+    60%{transform:perspective(800px) rotateY(-5deg) scale(1.02);opacity:1}
+    100%{transform:perspective(800px) rotateY(0) scale(1)}
+}
+
+#card-inner.infantry{background:linear-gradient(160deg,#1a2844,var(--surface));border:2px solid var(--win)}
+#card-inner.cavalry{background:linear-gradient(160deg,#2a1a3a,#1e1530);border:2px solid #b89cdb}
+#card-inner.artillery{background:linear-gradient(160deg,#3a2211,#2e1a0a);border:2px solid var(--accent)}
+#card-inner.wild{background:linear-gradient(160deg,#2a2a11,#222210);border:2px solid #e6d36e}
+
+#card-type-icon{font-size:4rem;line-height:1;filter:drop-shadow(0 4px 12px rgba(0,0,0,.4))}
+#card-territory{font-weight:700;font-size:1.1rem;color:var(--text);text-align:center;min-height:1.5em}
+#card-type-label{font-size:.8rem;font-weight:600;text-transform:uppercase;letter-spacing:.15em;padding:4px 16px;border-radius:20px;border:1px solid rgba(255,255,255,.15);color:var(--dim)}
+#card-footer{position:absolute;bottom:12px;font-size:.7rem;color:var(--dim);opacity:.6}
+
+/* ===== INHERITED CARDS OVERLAY ===== */
+#inherited-overlay{position:fixed;inset:0;z-index:410;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center}
+#inherited-overlay.show{display:flex;animation:card-fade .25s ease}
+#inherited-modal{padding:28px 32px;border-radius:16px;background:var(--surface);box-shadow:0 8px 40px rgba(0,0,0,.5);border:1px solid var(--border);max-width:420px;width:90%;text-align:center;animation:card-flip .5s ease}
+#inherited-title{font-weight:700;font-size:1.1rem;margin-bottom:12px;color:var(--text)}
+#inherited-cards{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.inherited-card{display:inline-flex;flex-direction:column;align-items:center;gap:2px;padding:10px 14px;border-radius:12px;border:2px solid var(--border);font-size:.8rem;font-weight:600;min-width:80px;animation:card-flip .5s ease}
+.inherited-card .ic-icon{font-size:1.8rem}
+.inherited-card.infantry{border-color:var(--win);background:rgba(var(--win-rgb),.08)}
+.inherited-card.cavalry{border-color:#a855f7;background:rgba(168,85,247,.08)}
+.inherited-card.artillery{border-color:var(--accent);background:rgba(var(--accent-rgb),.08)}
+.inherited-card.wild{border-color:#fbbc04;background:rgba(251,191,4,.08)}
+
+/* ===== GAME OVER OVERLAY ===== */
+#gameover-overlay{position:fixed;inset:0;z-index:500;background:rgba(0,0,0,.75);backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center}
+#gameover-overlay.show{display:flex;animation:card-fade .3s ease}
+#gameover-modal{text-align:center;padding:40px 50px;border-radius:20px;background:linear-gradient(160deg,var(--surface),var(--bg));border:2px solid var(--accent);box-shadow:0 0 80px rgba(var(--accent-rgb),.2);animation:card-flip .6s ease}
+.go-trophy{font-size:5rem;line-height:1;animation:go-bounce 1s ease infinite alternate}
+@keyframes go-bounce{from{transform:scale(1)}to{transform:scale(1.1)}}
+.go-title{font-family:'Georgia','Times New Roman',serif;font-size:2.5rem;color:var(--accent);letter-spacing:.2em;margin:8px 0;text-shadow:0 2px 20px rgba(var(--accent-rgb),.4)}
+.go-player{font-size:1.8rem;margin:8px 0}
+.go-subtitle{color:var(--dim);font-size:.95rem;font-style:italic;margin-bottom:8px}
+
+/* ===== DROPDOWN HOVER HIGHLIGHT on map ===== */
+.territory.dd-hover{fill-opacity:1;stroke:#fff!important;stroke-width:2!important;filter:brightness(1.6) drop-shadow(0 0 12px #fff);animation:dd-pulse .35s ease infinite alternate;z-index:999}
+@keyframes dd-pulse{from{fill-opacity:.6;filter:brightness(1.2) drop-shadow(0 0 6px #fff)}to{fill-opacity:1;filter:brightness(1.8) drop-shadow(0 0 20px #fff)}}
+
+/* ===== CONQUEST FLASH (territory pulse) ===== */
+.territory.conquered{animation:conquer-flash .6s ease 3}
+@keyframes conquer-flash{
+    0%{fill-opacity:.75;filter:brightness(1)}
+    50%{fill-opacity:1;filter:brightness(2) drop-shadow(0 0 8px #fff)}
+    100%{fill-opacity:.75;filter:brightness(1)}
+}
+
+/* RESPONSIVE */
+@media(max-width:768px){#drawer{width:240px}}
