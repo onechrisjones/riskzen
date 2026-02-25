@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS players (
     emoji TEXT NOT NULL,
     color TEXT NOT NULL,
     connected INTEGER DEFAULT 1,
+    active INTEGER DEFAULT 1,
     FOREIGN KEY(game_id) REFERENCES games(id),
     UNIQUE(game_id, username),
     UNIQUE(game_id, emoji)
@@ -89,8 +90,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['join_game'])) {
         $stmt->execute([$pin]);
         $game = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$game) { $msg = 'Invalid PIN'; $msg_type = 'danger'; }
-        elseif ($game['status'] !== 'lobby') { $msg = 'Game already started'; $msg_type = 'warning'; }
-        else {
+        elseif ($game['status'] !== 'lobby') {
+            // Rejoin: match exact PIN + username + emoji to existing player
+            $gid = (int) $game['id'];
+            $stmt = $pdo->prepare("SELECT id FROM players WHERE game_id = ? AND username = ? AND emoji = ?");
+            $stmt->execute([$gid, $username, $emoji]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if ($row) {
+                $_SESSION['player_id'] = (int) $row['id'];
+                $_SESSION['game_id'] = $gid;
+                $_SESSION['username'] = $username;
+                $_SESSION['emoji'] = $emoji;
+                header('Location: game.php');
+                exit;
+            }
+            $msg = 'No matching player in this game. Use the same username and emoji you joined with.'; $msg_type = 'warning';
+        } else {
             $gid = (int) $game['id'];
             $stmt = $pdo->prepare("SELECT COUNT(*) FROM players WHERE game_id = ?");
             $stmt->execute([$gid]);
@@ -122,6 +137,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['join_game'])) {
     }
 }
 
+$show_rejoin = isset($_GET['rejoin']);
+
 // ===== LOBBY DATA =====
 $lobby_game = null;
 $lobby_players = [];
@@ -150,12 +167,15 @@ if (isset($_GET['pin'])) {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Risk</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bevan&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="lib/bulma.min.css">
 <style>
 :root{--bg:#f5f5f5;--surface:#ffffff;--border:#dadce0;--gold:#4285f4;--gold-dark:#3367d6;--accent-rgb:66,133,244;--text:#202124;--dim:#5f6368}
 html,body{background:var(--bg);color:var(--text);min-height:100vh}
 .hero{background:linear-gradient(135deg,#e8f0fe,#f0f4f8,#e8f0fe)!important}
-.risk-title{font-family:'Georgia','Times New Roman',serif;font-size:4rem;color:var(--gold);text-shadow:0 2px 20px rgba(var(--accent-rgb),.3);letter-spacing:.15em}
+.risk-title{font-family:'Bevan',Georgia,serif;font-size:4rem;color:var(--gold);text-shadow:0 2px 20px rgba(var(--accent-rgb),.3);letter-spacing:.02em}
 .box{background:var(--surface)!important;border:1px solid var(--border);border-radius:12px}
 .input,.select select,.textarea{background:rgba(0,0,0,.03)!important;border-color:var(--border)!important;color:var(--text)!important}
 .input:focus,.select select:focus{border-color:var(--gold)!important;box-shadow:0 0 0 2px rgba(var(--accent-rgb),.25)!important}
@@ -248,22 +268,55 @@ html,body{background:var(--bg);color:var(--text);min-height:100vh}
     <p class="has-text-centered mt-3"><a href="index.php" style="color:var(--dim)">&larr; Back</a></p>
 
     <?php else: ?>
-    <!-- ===== JOIN FORM ===== -->
+    <!-- ===== JOIN FORM or REJOIN FORM ===== -->
+    <?php if ($show_rejoin): ?>
+    <div class="box">
+        <h4 class="title is-5" style="color:var(--gold)">Rejoin game</h4>
+        <p class="mb-4" style="color:var(--dim);font-size:.9rem">Enter the same PIN, name, and emoji you used when you joined.</p>
+        <form method="post">
+            <input type="hidden" name="join_game" value="1">
+            <div class="field">
+                <label class="label">Game PIN</label>
+                <input class="input" type="text" name="pin" placeholder="6-character PIN" required maxlength="6" style="text-transform:uppercase;letter-spacing:.2em;font-size:1.2rem;text-align:center" autofocus>
+            </div>
+            <div class="field">
+                <label class="label">Your Name</label>
+                <input class="input" type="text" name="username" placeholder="Same name you used" required maxlength="20">
+            </div>
+            <div class="field">
+                <label class="label">Your Emoji</label>
+                <input type="hidden" name="emoji" id="selected-emoji" required>
+                <div class="emoji-grid" id="emoji-picker">
+                    <?php foreach ($EMOJIS as $e): ?>
+                    <div class="emoji-btn" data-emoji="<?= $e ?>" onclick="pickEmoji(this)"><?= $e ?></div>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+            <button type="submit" class="button btn-gold is-fullwidth mt-4">Rejoin game</button>
+        </form>
+        <p class="has-text-centered mt-3"><a href="index.php" style="color:var(--dim)">&larr; Back</a></p>
+    </div>
+    <?php else: ?>
     <div class="box">
         <form method="get">
             <div class="field">
                 <label class="label">Game PIN</label>
-                <input class="input" type="text" name="pin" placeholder="Enter 6-character PIN" required maxlength="6" style="text-transform:uppercase;letter-spacing:.2em;font-size:1.2rem;text-align:center">
+                <input class="input" type="text" name="pin" placeholder="Enter 6-character PIN" required maxlength="6" style="text-transform:uppercase;letter-spacing:.2em;font-size:1.2rem;text-align:center" autofocus>
             </div>
             <button type="submit" class="button btn-gold is-fullwidth mt-3">Find Game</button>
         </form>
+        <p class="has-text-centered mt-3" style="color:var(--dim)">
+            <a href="index.php?rejoin=1" style="color:var(--gold)">Rejoin game</a>
+        </p>
     </div>
+    <?php endif; ?>
     <?php endif; ?>
 
 </div>
 </div>
 </section>
 
+<script src="scripts/audio.js"></script>
 <script>
 function pickEmoji(el) {
     document.querySelectorAll('.emoji-btn').forEach(b => b.classList.remove('selected'));
@@ -271,6 +324,12 @@ function pickEmoji(el) {
     document.getElementById('selected-emoji').value = el.dataset.emoji;
 }
 <?php if ($lobby_game && $lobby_game['status'] === 'lobby'): ?>
+// Lobby music (may be blocked until user interaction)
+document.addEventListener('DOMContentLoaded', function() {
+    if (window.RiskzenAudio && window.RiskzenAudio.getMusicEnabled()) {
+        window.RiskzenAudio.playMusic('lobby', { loop: true });
+    }
+});
 // Poll lobby without full page reload (preserves form state)
 setInterval(async () => {
     try {

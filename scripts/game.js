@@ -130,6 +130,10 @@ async function api(action, params={}) {
     return r.json();
 }
 
+// ===== AUDIO (optional; audio.js provides RiskzenAudio) =====
+function playS(key) { try { window.RiskzenAudio && window.RiskzenAudio.playSound(key); } catch(e) {} }
+function playM(key, opts) { try { window.RiskzenAudio && window.RiskzenAudio.playMusic(key, opts); } catch(e) {} }
+
 // ===== TOAST =====
 function toast(msg, ms=3000) {
     const d = document.createElement('div');
@@ -170,52 +174,69 @@ function positionPhaseIndicator() {
         }
     }
 }
+let lastRenderedPhase = null;
 function renderPhaseSteps(phase) {
     const c = document.getElementById('phase-steps');
-    const idx = PHASE_ORDER.indexOf(phase);
-    const stepsHtml = PHASE_ORDER.map((p, i) => {
-        let cls = 'phase-step';
-        if (p === phase) cls += ' active';
-        else if (i < idx) cls += ' done';
-        const arrow = i < PHASE_ORDER.length - 1 ? '<span class="phase-step-arrow">▸</span>' : '';
-        return `<span class="${cls}">${PHASE_ICON[p]} ${PHASE_LABEL[p]}</span>${arrow}`;
-    }).join('');
-    c.innerHTML = '<span class="phase-steps-indicator" aria-hidden="true"></span>' + stepsHtml;
+    if (phase !== lastRenderedPhase) {
+        lastRenderedPhase = phase;
+        const idx = PHASE_ORDER.indexOf(phase);
+        const stepsHtml = PHASE_ORDER.map((p, i) => {
+            let cls = 'phase-step';
+            if (p === phase) cls += ' active';
+            else if (i < idx) cls += ' done';
+            const arrow = i < PHASE_ORDER.length - 1 ? '<span class="phase-step-arrow">▸</span>' : '';
+            return `<span class="${cls}">${PHASE_ICON[p]} ${PHASE_LABEL[p]}</span>${arrow}`;
+        }).join('');
+        c.innerHTML = '<span class="phase-steps-indicator" aria-hidden="true"></span>' + stepsHtml;
+    }
     positionPhaseIndicator();
     requestAnimationFrame(() => { requestAnimationFrame(positionPhaseIndicator); });
 }
 
-// ===== TERRITORY GLOW LAYER (behind all territories, owner color) =====
+// Territory identity: support multiple map copies (id can be "alaska" or "alaska-copy-1")
+function getTerritoryName(el) {
+    return (el && (el.getAttribute('data-name') || el.id)) || '';
+}
+function getTerrElements(name) {
+    return document.querySelectorAll('#map-wrap [data-name="' + name + '"]');
+}
+
+// ===== TERRITORY GLOW LAYER (behind all territories, owner color) — per copy =====
 function ensureTerritoryGlowLayer() {
-    const layer = document.querySelector('#layer4');
-    const svg = document.querySelector('#map-wrap svg');
-    if (!layer || !svg) return;
-    let glowsGroup = document.getElementById('territory-glows');
-    if (!glowsGroup) {
-        glowsGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-        glowsGroup.id = 'territory-glows';
-        glowsGroup.style.pointerEvents = 'none';
-        layer.insertBefore(glowsGroup, layer.firstChild);
-    }
-    const ns = 'http://www.w3.org/2000/svg';
     const currentPid = G.turn ? parseInt(G.turn.current_player_id) : null;
-    document.querySelectorAll('.territory').forEach(el => {
-        const name = el.id;
-        const t = G.territories[name];
-        const owner = t ? G.players.find(p => parseInt(p.id) === parseInt(t.owner_player_id)) : null;
-        const fillColor = owner ? muteColor(owner.color) : '#dadce0';
-        const isCurrentPlayer = owner && currentPid !== null && parseInt(owner.id) === currentPid;
-        let glowPath = glowsGroup.querySelector('#glow-' + name);
-        if (!glowPath) {
-            glowPath = document.createElementNS(ns, 'path');
-            glowPath.id = 'glow-' + name;
-            glowPath.setAttribute('d', el.getAttribute('d') || '');
-            glowPath.setAttribute('stroke', 'none');
-            glowPath.setAttribute('filter', 'url(#territory-glow)');
-            glowsGroup.appendChild(glowPath);
+    document.querySelectorAll('#map-wrap .map-svg-wrap svg').forEach(svg => {
+        const layer = svg.querySelector('[id^="layer4"]');
+        if (!layer) return;
+        const filterEl = svg.querySelector('filter[id^="territory-glow"]');
+        const filterId = filterEl ? filterEl.id : 'territory-glow';
+        const glowsId = 'territory-glows' + (filterId !== 'territory-glow' ? filterId.replace('territory-glow', '') : '');
+        let glowsGroup = svg.querySelector('#' + glowsId);
+        if (!glowsGroup) {
+            glowsGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+            glowsGroup.id = glowsId;
+            glowsGroup.style.pointerEvents = 'none';
+            layer.insertBefore(glowsGroup, layer.firstChild);
         }
-        glowPath.setAttribute('fill', fillColor);
-        glowPath.setAttribute('class', isCurrentPlayer ? 'glow-current-player' : '');
+        const ns = 'http://www.w3.org/2000/svg';
+        svg.querySelectorAll('.territory').forEach(el => {
+            const name = getTerritoryName(el);
+            const t = G.territories[name];
+            const owner = t ? G.players.find(p => parseInt(p.id) === parseInt(t.owner_player_id)) : null;
+            const fillColor = owner ? muteColor(owner.color) : '#dadce0';
+            const isCurrentPlayer = owner && currentPid !== null && parseInt(owner.id) === currentPid;
+            const glowPathId = 'glow-' + el.id;
+            let glowPath = glowsGroup.querySelector('#' + glowPathId);
+            if (!glowPath) {
+                glowPath = document.createElementNS(ns, 'path');
+                glowPath.id = glowPathId;
+                glowPath.setAttribute('d', el.getAttribute('d') || '');
+                glowPath.setAttribute('stroke', 'none');
+                glowPath.setAttribute('filter', 'url(#' + filterId + ')');
+                glowsGroup.appendChild(glowPath);
+            }
+            glowPath.setAttribute('fill', fillColor);
+            glowPath.setAttribute('class', isCurrentPlayer ? 'glow-current-player' : '');
+        });
     });
 }
 
@@ -227,9 +248,14 @@ function render() {
 
     ensureTerritoryGlowLayer();
 
+    const topbar = document.getElementById('topbar');
+    if (topbar) {
+        topbar.style.setProperty('--topbar-player-color', cp?.color || 'var(--accent)');
+        topbar.classList.toggle('your-turn', myTurn);
+    }
     const pd = document.getElementById('phase-display');
     if (G.status === 'ended') pd.innerHTML = '🏆 <span style="color:var(--win)">Game Over!</span>';
-    else if (myTurn) pd.innerHTML = '👑 <span style="color:var(--accent)">YOUR TURN</span>';
+    else if (myTurn) pd.innerHTML = '<span style="color:var(--text)">Your turn</span>';
     else pd.innerHTML = (cp ? escapeHtml(cp.emoji) + ' ' + escapeHtml(cp.username) : '???');
 
     renderPhaseSteps(phase);
@@ -251,7 +277,7 @@ function render() {
             <span class="p-pip" style="background:${p.color}"></span>
             <span class="p-emoji">${escapeHtml(p.emoji)}</span>
             <div>
-                <div class="p-name">${escapeHtml(p.username)}${parseInt(p.id)===MY_PID?' <small style="color:var(--dim)">(you)</small>':''}${isCurrent?' 👑':''}</div>
+                <div class="p-name">${escapeHtml(p.username)}${parseInt(p.id)===MY_PID?' <small style="color:var(--dim)">(you)</small>':''}</div>
                 <div class="p-stats">🗺️ ${myTerrs.length} · ⚔️ ${totalArmies}</div>
             </div>
         </div>`;
@@ -264,12 +290,16 @@ function render() {
     else if (phase === 'attack') hint.innerHTML = '⚔️ Select a territory to attack';
     else if (phase === 'fortify') hint.innerHTML = '➡️ Move armies or end turn';
 
+    if (G.status === 'ended') document.title = 'Risk — Game over';
+    else if (!myTurn) document.title = 'Risk — Waiting for ' + (cp ? cp.username : '...');
+    else document.title = 'Risk — Your turn · ' + (PHASE_LABEL[phase] || phase);
+
     document.getElementById('btn-skip').style.display = (myTurn && phase === 'attack') ? '' : 'none';
     document.getElementById('btn-end').style.display = (myTurn && (phase === 'attack' || phase === 'fortify')) ? '' : 'none';
 
     const continentOwnership = getContinentOwnership();
     document.querySelectorAll('.territory').forEach(el => {
-        const name = el.id;
+        const name = getTerritoryName(el);
         const t = G.territories[name];
         if (!t) return;
         const owner = G.players.find(p => parseInt(p.id) === parseInt(t.owner_player_id));
@@ -298,60 +328,62 @@ function render() {
     }
 }
 
-// ===== ARMY LABELS (SVG-native) =====
+// ===== ARMY LABELS (SVG-native) — one group per map copy =====
 function renderArmyLabels() {
-    const svg = document.querySelector('#map-wrap svg');
-    if (!svg) return;
-    const old = svg.querySelector('#army-label-group');
-    if (old) old.remove();
     const ns = 'http://www.w3.org/2000/svg';
-    const g = document.createElementNS(ns, 'g');
-    g.id = 'army-label-group';
-    g.style.pointerEvents = 'none';
+    document.querySelectorAll('#map-wrap .map-svg-wrap svg').forEach((svg, copyIndex) => {
+        const old = svg.querySelector('[id^="army-label-group"]');
+        if (old) old.remove();
+        const suffix = copyIndex === 0 ? '' : '-copy-' + copyIndex;
+        const g = document.createElementNS(ns, 'g');
+        g.id = 'army-label-group' + suffix;
+        g.style.pointerEvents = 'none';
 
-    document.querySelectorAll('.territory').forEach(el => {
-        const name = el.id;
-        const t = G.territories[name];
-        if (!t || parseInt(t.armies) < 1) return;
-        const bb = el.getBBox();
-        const cx = bb.x + bb.width / 2, cy = bb.y + bb.height / 2;
-        const armies = parseInt(t.armies);
-        const owner = G.players.find(p => parseInt(p.id) === parseInt(t.owner_player_id));
-        const label = (owner ? owner.emoji : '') + ' ' + armies;
-        const territoryName = PRETTY[name] || name;
+        svg.querySelectorAll('.territory').forEach(el => {
+            const name = getTerritoryName(el);
+            const t = G.territories[name];
+            if (!t || parseInt(t.armies) < 1) return;
+            const bb = el.getBBox();
+            const cx = bb.x + bb.width / 2, cy = bb.y + bb.height / 2;
+            const armies = parseInt(t.armies);
+            const owner = G.players.find(p => parseInt(p.id) === parseInt(t.owner_player_id));
+            const label = (owner ? owner.emoji : '') + ' ' + armies;
+            const territoryName = PRETTY[name] || name;
+            const terrId = el.id;
 
-        const wrap = document.createElementNS(ns, 'g');
-        wrap.setAttribute('data-territory', name);
-        wrap.style.pointerEvents = 'auto';
-        wrap.addEventListener('mouseenter', function() { this.classList.add('label-hover'); });
-        wrap.addEventListener('mouseleave', function() { this.classList.remove('label-hover'); });
-        wrap.addEventListener('click', function() { document.getElementById(this.getAttribute('data-territory'))?.click(); });
+            const wrap = document.createElementNS(ns, 'g');
+            wrap.setAttribute('data-territory', terrId);
+            wrap.style.pointerEvents = 'auto';
+            wrap.addEventListener('mouseenter', function() { this.classList.add('label-hover'); });
+            wrap.addEventListener('mouseleave', function() { this.classList.remove('label-hover'); });
+            wrap.addEventListener('click', function() { document.getElementById(this.getAttribute('data-territory'))?.click(); });
 
-        const nameText = document.createElementNS(ns, 'text');
-        nameText.setAttribute('x', cx); nameText.setAttribute('y', cy + 14);
-        nameText.setAttribute('class', 'army-label-name');
-        nameText.style.pointerEvents = 'none';
-        nameText.textContent = (territoryName || '').toUpperCase();
-        wrap.appendChild(nameText);
+            const nameText = document.createElementNS(ns, 'text');
+            nameText.setAttribute('x', cx); nameText.setAttribute('y', cy + 14);
+            nameText.setAttribute('class', 'army-label-name');
+            nameText.style.pointerEvents = 'none';
+            nameText.textContent = (territoryName || '').toUpperCase();
+            wrap.appendChild(nameText);
 
-        const rect = document.createElementNS(ns, 'rect');
-        rect.setAttribute('x', cx - 17); rect.setAttribute('y', cy - 7);
-        rect.setAttribute('width', 34); rect.setAttribute('height', 14);
-        rect.setAttribute('rx', 7); rect.setAttribute('ry', 7);
-        rect.setAttribute('class', 'army-label-bg');
-        rect.style.pointerEvents = 'none';
-        wrap.appendChild(rect);
+            const rect = document.createElementNS(ns, 'rect');
+            rect.setAttribute('x', cx - 17); rect.setAttribute('y', cy - 7);
+            rect.setAttribute('width', 34); rect.setAttribute('height', 14);
+            rect.setAttribute('rx', 7); rect.setAttribute('ry', 7);
+            rect.setAttribute('class', 'army-label-bg');
+            rect.style.pointerEvents = 'none';
+            wrap.appendChild(rect);
 
-        const text = document.createElementNS(ns, 'text');
-        text.setAttribute('x', cx); text.setAttribute('y', cy);
-        text.setAttribute('class', 'army-label-text');
-        text.style.pointerEvents = 'none';
-        text.textContent = label;
-        wrap.appendChild(text);
+            const text = document.createElementNS(ns, 'text');
+            text.setAttribute('x', cx); text.setAttribute('y', cy);
+            text.setAttribute('class', 'army-label-text');
+            text.style.pointerEvents = 'none';
+            text.textContent = label;
+            wrap.appendChild(text);
 
-        g.appendChild(wrap);
+            g.appendChild(wrap);
+        });
+        svg.appendChild(g);
     });
-    svg.appendChild(g);
 }
 
 // =========================================================
@@ -517,24 +549,91 @@ document.addEventListener('click', (e) => {
     }
 });
 
+// ===== PARTICLE EFFECTS (reinforce rain, fortify A→B) =====
+function getTerritoryCenterInViewport(territoryName) {
+    const viewport = document.getElementById('map-viewport');
+    const svg = viewport && viewport.querySelector('.map-svg-wrap svg');
+    const path = svg && svg.querySelector('.territory[data-name="' + territoryName + '"]');
+    if (!path || !svg) return null;
+    const bb = path.getBBox();
+    const cx = bb.x + bb.width / 2, cy = bb.y + bb.height / 2;
+    const pt = svg.createSVGPoint();
+    pt.x = cx; pt.y = cy;
+    const screenPt = pt.matrixTransform(path.getScreenCTM());
+    const vpRect = viewport.getBoundingClientRect();
+    return { x: screenPt.x - vpRect.left, y: screenPt.y - vpRect.top };
+}
+function playReinforceParticles(territoryName, count, color) {
+    const center = getTerritoryCenterInViewport(territoryName);
+    const layer = document.getElementById('effect-layer');
+    if (!center || !layer) return;
+    const num = Math.min(count || 5, 22);
+    const spreadX = 40;
+    for (let i = 0; i < num; i++) {
+        const el = document.createElement('span');
+        el.className = 'reinforce-particle';
+        const rx = (Math.random() - 0.5) * spreadX;
+        const drift = (Math.random() - 0.5) * 12;
+        const dropY = center.y + (Math.random() - 0.5) * 18;
+        el.style.left = center.x + (Math.random() - 0.5) * 30 + 'px';
+        el.style.top = '0';
+        el.style.background = color || 'var(--accent)';
+        el.style.setProperty('--rx', rx + 'px');
+        el.style.setProperty('--dy', dropY + 'px');
+        el.style.setProperty('--drift', drift + 'px');
+        el.style.animationDelay = (i * 0.04) + 's';
+        layer.appendChild(el);
+        setTimeout(() => el.remove(), 2000);
+    }
+}
+function playFortifyParticles(fromName, toName, count, color) {
+    const A = getTerritoryCenterInViewport(fromName);
+    const B = getTerritoryCenterInViewport(toName);
+    const layer = document.getElementById('effect-layer');
+    if (!A || !B || !layer) return;
+    const num = Math.min(Math.max(1, count), 12);
+    const ctrlY = Math.min(A.y, B.y) - 40;
+    for (let i = 0; i < num; i++) {
+        const mx = A.x + (B.x - A.x) * 0.5 + (Math.random() - 0.5) * 20;
+        const my = ctrlY + (Math.random() - 0.5) * 15;
+        const el = document.createElement('span');
+        el.className = 'fortify-particle';
+        el.style.left = '0'; el.style.top = '0';
+        el.style.background = color || 'var(--accent)';
+        el.style.setProperty('--ax', A.x + (Math.random() - 0.5) * 8 + 'px');
+        el.style.setProperty('--ay', A.y + (Math.random() - 0.5) * 8 + 'px');
+        el.style.setProperty('--bx', B.x + (Math.random() - 0.5) * 8 + 'px');
+        el.style.setProperty('--by', B.y + (Math.random() - 0.5) * 8 + 'px');
+        el.style.setProperty('--mx', mx + 'px');
+        el.style.setProperty('--my', my + 'px');
+        el.style.animationDelay = (i * 0.08) + 's';
+        layer.appendChild(el);
+        setTimeout(() => el.remove(), 2200);
+    }
+}
+
 // ===== ACTIONS =====
 
 async function doReinforce(territory, count) {
     const d = await api('reinforce', { territory, armies: count });
     if (d.ok) {
+        playS('reinforce');
+        const cp = currentPlayer();
+        playReinforceParticles(territory, count * 6, cp ? cp.color : null);
         toast(`➕ ${count} army placed (${d.remaining} left)`);
         await poll();
         if (selectedTerr) renderTerrCard(selectedTerr);
-    } else toast(d.msg || 'Error');
+    } else { playS('error'); toast(d.msg || 'Error'); }
 }
 
 async function doRedeemCards() {
     const d = await api('redeem_cards');
     if (d.ok) {
+        playS('card_redeem');
         toast(`🃏 Redeemed cards for <strong>+${d.bonus}</strong> armies! (${d.remaining} total)`);
         await poll();
         if (selectedTerr) renderTerrCard(selectedTerr);
-    } else toast(d.msg || 'Error');
+    } else { playS('error'); toast(d.msg || 'Error'); }
 }
 
 let pendingInherited = null;
@@ -543,19 +642,19 @@ async function doAttack(from, to) {
     document.querySelectorAll('.dropdown.is-active').forEach(d => d.classList.remove('is-active'));
     const d = await api('attack', { from, to });
     if (d.ok) {
+        playS('dice_roll');
         const won = d.def_loss >= d.att_loss;
         pendingInherited = (d.cards_inherited && d.cards_inherited.length > 0)
             ? { player: d.eliminated_player, cards: d.cards_inherited } : null;
         showDiceModal(d.att_dice, d.def_dice, won, d.conquered, d.card_earned, from, to, d.min_advance, d.max_advance);
         if (d.conquered) {
             if (d.eliminated_player) toast(`☠️ Player eliminated!`, 3000);
-            const el = document.getElementById(to);
-            if (el) { el.classList.remove('conquered'); void el.offsetWidth; el.classList.add('conquered'); setTimeout(()=>el.classList.remove('conquered'),2000); }
+            getTerrElements(to).forEach(el => { el.classList.remove('conquered'); void el.offsetWidth; el.classList.add('conquered'); setTimeout(()=>el.classList.remove('conquered'),2000); });
         }
         if (!d.conquered) {
             setTimeout(async () => { await poll(); if (selectedTerr) renderTerrCard(selectedTerr); }, 1200);
         }
-    } else { toast(d.msg || 'Attack failed'); }
+    } else { playS('error'); toast(d.msg || 'Attack failed'); }
 }
 
 let fortifyFrom = null, fortifyTo = null;
@@ -574,9 +673,14 @@ function startFortify(from, to, max) {
 async function doFortify() {
     const count = parseInt(document.getElementById('fortify-count')?.value || 1);
     if (!fortifyFrom || !fortifyTo || count < 1) return;
-    const d = await api('fortify', { from: fortifyFrom, to: fortifyTo, count });
+    const from = fortifyFrom, to = fortifyTo;
+    const fromT = G.territories[from];
+    const owner = fromT ? G.players.find(p => parseInt(p.id) === parseInt(fromT.owner_player_id)) : null;
+    const d = await api('fortify', { from, to, count });
     if (d.ok) {
-        toast(`➡️ Moved ${count} armies to ${PRETTY[fortifyTo]||fortifyTo}`);
+        playS('phase');
+        playFortifyParticles(from, to, count, owner ? owner.color : null);
+        toast(`➡️ Moved ${count} armies to ${PRETTY[to]||to}`);
         fortifyFrom = null; fortifyTo = null;
         closeTerrCard();
         if (d.card_earned) {
@@ -584,12 +688,16 @@ async function doFortify() {
         } else {
             await poll();
         }
-    } else toast(d.msg || 'Error');
+    } else { playS('error'); toast(d.msg || 'Error'); }
 }
 
-function doSkip() { api('skip_attack').then(() => { closeTerrCard(); poll(); }); }
+function doSkip() {
+    playS('skip');
+    api('skip_attack').then(() => { closeTerrCard(); poll(); });
+}
 
 async function doEndTurn() {
+    playS('end_turn');
     const d = await api('end_turn');
     closeTerrCard();
     if (d.ok && d.card_earned) {
@@ -607,6 +715,7 @@ function showCardModal(card, onClose) {
     document.getElementById('card-territory').textContent = card.territory ? (PRETTY[card.territory] || card.territory) : '— Any Territory —';
     document.getElementById('card-type-label').textContent = card.type;
 
+    playS('card_earned');
     const overlay = document.getElementById('card-overlay');
     overlay.classList.remove('show');
     void overlay.offsetWidth;
@@ -624,6 +733,7 @@ function closeCard() {
 function showInheritedCards(eliminatedPlayer, cards, onClose) {
     const ep = G.players.find(p => parseInt(p.id) === parseInt(eliminatedPlayer));
     const title = document.getElementById('inherited-title');
+    playS('elimination');
     title.innerHTML = `☠️ ${ep ? escapeHtml(ep.emoji) + ' ' + escapeHtml(ep.username) : 'Player'} eliminated! You took their cards:`;
 
     const container = document.getElementById('inherited-cards');
@@ -684,6 +794,9 @@ function showDiceModal(att, def, won, conquered, cardEarned, from, to, minAdv, m
 
     diceRevealTimeoutId = setTimeout(() => {
         diceRevealTimeoutId = null;
+        playS('dice_reveal');
+        playS(won ? 'attack_win' : 'attack_lose');
+        if (conquered) playS('conquest');
         document.getElementById('dice-attacker').innerHTML = attSorted.map(n =>
             `<div class="big-die att">${n}</div>`
         ).join('');
@@ -709,6 +822,7 @@ function showDiceModal(att, def, won, conquered, cardEarned, from, to, minAdv, m
                 if (count < minAdv || count > maxAdv) { toast('Invalid number'); return; }
                 const r = await api('advance', { from, to, count });
                 if (r.ok) {
+                    playS('phase');
                     toast(`➡️ Advanced ${count} armies into ${PRETTY[to]||to}`);
                     closeDice();
                     await poll();
@@ -720,7 +834,7 @@ function showDiceModal(att, def, won, conquered, cardEarned, from, to, minAdv, m
                     } else if (selectedTerr) {
                         renderTerrCard(selectedTerr);
                     }
-                } else { toast(r.msg || 'Error'); }
+                } else { playS('error'); toast(r.msg || 'Error'); }
             };
         } else {
             advDiv.style.display = 'none';
@@ -738,70 +852,69 @@ function closeDice() {
 // ===== CLICK HANDLER =====
 function onTerrClick(e) {
     const el = e.currentTarget;
-    const name = el.id;
+    const name = getTerritoryName(el);
     if (!name) return;
-
     selectedTerr = name;
     clearHL();
-    el.classList.add('sel');
-
+    getTerrElements(name).forEach(elt => elt.classList.add('sel'));
     const t = G.territories[name];
     if (t) {
-        // Allow territory highlighting for all players, but only enable actions when it's their turn
         const phase = G.turn.phase;
         const myTurn = isMyTurn();
-        
-        if (phase === 'attack') {
-            if (myTurn) {
-                if (isMine(t) && parseInt(t.armies) >= 2) {
-                    (ADJ[name]||[]).forEach(n => {
-                        const nt = G.territories[n];
-                        if (nt && !isMine(nt)) { const ne = document.getElementById(n); if (ne) ne.classList.add('atk'); }
-                    });
-                } else if (!isMine(t)) {
-                    (ADJ[name]||[]).forEach(n => {
-                        const nt = G.territories[n];
-                        if (nt && isMine(nt) && parseInt(nt.armies) >= 2) { const ne = document.getElementById(n); if (ne) ne.classList.add('atk'); }
-                    });
-                }
-            }
-        }
-        if (phase === 'fortify' && myTurn) {
+        if (phase === 'attack' && myTurn) {
             if (isMine(t) && parseInt(t.armies) >= 2) {
                 (ADJ[name]||[]).forEach(n => {
                     const nt = G.territories[n];
-                    if (nt && isMine(nt)) { const ne = document.getElementById(n); if (ne) ne.classList.add('frt'); }
+                    if (nt && !isMine(nt)) getTerrElements(n).forEach(ne => ne.classList.add('atk'));
+                });
+            } else if (!isMine(t)) {
+                (ADJ[name]||[]).forEach(n => {
+                    const nt = G.territories[n];
+                    if (nt && isMine(nt) && parseInt(nt.armies) >= 2) getTerrElements(n).forEach(ne => ne.classList.add('atk'));
                 });
             }
         }
+        if (phase === 'fortify' && myTurn && isMine(t) && parseInt(t.armies) >= 2) {
+            (ADJ[name]||[]).forEach(n => {
+                const nt = G.territories[n];
+                if (nt && isMine(nt)) getTerrElements(n).forEach(ne => ne.classList.add('frt'));
+            });
+        }
     }
-
     renderTerrCard(name);
 }
 
 function clearHL() {
-    document.querySelectorAll('.territory').forEach(e => e.classList.remove('sel','atk','frt','dd-hover'));
+    document.querySelectorAll('#map-wrap .territory').forEach(e => e.classList.remove('sel','atk','frt','dd-hover'));
 }
 
 function hlTerr(name) {
-    const el = document.getElementById(name);
-    if (el) { el.parentNode.appendChild(el); el.classList.add('dd-hover'); }
+    getTerrElements(name).forEach(el => { el.parentNode.appendChild(el); el.classList.add('dd-hover'); });
 }
 function unhlTerr(name) {
-    const el = document.getElementById(name);
-    if (el) el.classList.remove('dd-hover');
+    getTerrElements(name).forEach(el => el.classList.remove('dd-hover'));
 }
 
 // ===== POLL =====
 let pollIntervalId = null;
+let lastTurnPlayerId = null;
+let lastStatus = null;
+let firstPollDone = false;
+const POLL_FAST = 1500;
+const POLL_SLOW = 3000;
+const POLL_BACKGROUND = 10000;
+
 function schedulePoll() {
     if (pollIntervalId != null) clearInterval(pollIntervalId);
-    const ms = isMyTurn() ? 1500 : 3000;
+    const hidden = document.hidden;
+    const ms = hidden ? POLL_BACKGROUND : (isMyTurn() ? POLL_FAST : POLL_SLOW);
     pollIntervalId = setInterval(poll, ms);
 }
 async function poll() {
     const d = await api('state');
     if (d.ok) {
+        const prevStatus = G.status;
+        const prevTurnId = G.turn ? parseInt(G.turn.current_player_id) : null;
         G.status = d.status;
         G.players = d.players;
         G.territories = d.territories;
@@ -809,22 +922,130 @@ async function poll() {
         G.my_cards = d.my_cards || [];
         G.can_redeem = d.can_redeem || false;
         G.reinforce_left = d.reinforce_left;
+        const nowTurnId = G.turn ? parseInt(G.turn.current_player_id) : null;
+        if (!firstPollDone && G.status === 'active') {
+            firstPollDone = true;
+            playM('lobby', { loop: true });
+        }
+        if (G.status === 'ended' && prevStatus !== 'ended') {
+            const myTerrs = Object.values(G.territories).filter(t => parseInt(t.owner_player_id) === MY_PID);
+            if (myTerrs.length > 0) {
+                playM('victory');
+                playS('victory_sting');
+            } else {
+                playS('defeat');
+            }
+        } else if (nowTurnId === MY_PID && prevTurnId !== MY_PID && G.status === 'active') {
+            playS('your_turn');
+        }
+        lastTurnPlayerId = nowTurnId;
+        lastStatus = G.status;
         render();
         schedulePoll();
     }
 }
+document.addEventListener('visibilitychange', () => { schedulePoll(); });
 
 // ===== INIT =====
-document.querySelectorAll('.territory').forEach(el => {
-    el.addEventListener('click', onTerrClick);
-    el.addEventListener('mouseenter', function() { this.parentNode.appendChild(this); });
-    el.addEventListener('mouseenter', function() {
-        document.querySelector('#army-label-group g[data-territory="' + this.id + '"]')?.classList.add('label-hover');
+function getTerritoryNameFromElement(el) {
+    if (!el) return '';
+    const path = el.closest?.('.territory');
+    if (path) return getTerritoryName(path);
+    const label = el.closest?.('g[data-territory]');
+    if (label) return label.getAttribute('data-territory') || '';
+    return '';
+}
+
+let lastMapHoverTerr = null;
+function clearMapHover() {
+    if (lastMapHoverTerr) {
+        getTerrElements(lastMapHoverTerr).forEach(el => {
+            el.classList.remove('terr-hover');
+            const svg = el.closest('svg');
+            if (svg) svg.querySelector('g[data-territory="' + el.id + '"]')?.classList.remove('label-hover');
+        });
+        lastMapHoverTerr = null;
+    }
+}
+function setMapHover(name) {
+    if (name === lastMapHoverTerr) return;
+    clearMapHover();
+    if (!name) return;
+    lastMapHoverTerr = name;
+    getTerrElements(name).forEach(el => {
+        el.classList.add('terr-hover');
+        const svg = el.closest('svg');
+        if (svg) svg.querySelector('g[data-territory="' + el.id + '"]')?.classList.add('label-hover');
     });
-    el.addEventListener('mouseleave', function() {
-        document.querySelector('#army-label-group g[data-territory="' + this.id + '"]')?.classList.remove('label-hover');
+}
+
+function doSelectTerritory(name) {
+    if (!name) return;
+    selectedTerr = name;
+    clearHL();
+    getTerrElements(name).forEach(elt => elt.classList.add('sel'));
+    const t = G.territories[name];
+    if (t) {
+        const phase = G.turn.phase;
+        const myTurn = isMyTurn();
+        if (phase === 'attack' && myTurn) {
+            if (isMine(t) && parseInt(t.armies) >= 2) {
+                (ADJ[name]||[]).forEach(n => {
+                    const nt = G.territories[n];
+                    if (nt && !isMine(nt)) getTerrElements(n).forEach(ne => ne.classList.add('atk'));
+                });
+            } else if (!isMine(t)) {
+                (ADJ[name]||[]).forEach(n => {
+                    const nt = G.territories[n];
+                    if (nt && isMine(nt) && parseInt(nt.armies) >= 2) getTerrElements(n).forEach(ne => ne.classList.add('atk'));
+                });
+            }
+        }
+        if (phase === 'fortify' && myTurn && isMine(t) && parseInt(t.armies) >= 2) {
+            (ADJ[name]||[]).forEach(n => {
+                const nt = G.territories[n];
+                if (nt && isMine(nt)) getTerrElements(n).forEach(ne => ne.classList.add('frt'));
+            });
+        }
+    }
+    renderTerrCard(name);
+}
+
+function bindMapEvents() {
+    document.querySelectorAll('#map-wrap .territory').forEach(el => {
+        el.addEventListener('click', onTerrClick);
+        el.addEventListener('mouseenter', function() { this.parentNode.appendChild(this); });
+        el.addEventListener('mouseenter', function() {
+            const svg = this.closest('svg');
+            if (svg) svg.querySelector('g[data-territory="' + this.id + '"]')?.classList.add('label-hover');
+        });
+        el.addEventListener('mouseleave', function() {
+            const svg = this.closest('svg');
+            if (svg) svg.querySelector('g[data-territory="' + this.id + '"]')?.classList.remove('label-hover');
+        });
     });
-});
+
+    var viewport = document.getElementById('map-viewport');
+    if (viewport) {
+        viewport.addEventListener('mousemove', function(e) {
+            var under = document.elementFromPoint(e.clientX, e.clientY);
+            var name = getTerritoryNameFromElement(under);
+            setMapHover(name);
+        });
+        viewport.addEventListener('mouseleave', clearMapHover);
+        viewport.addEventListener('click', function(e) {
+            var under = document.elementFromPoint(e.clientX, e.clientY);
+            var name = getTerritoryNameFromElement(under);
+            if (name) {
+                e.preventDefault();
+                e.stopPropagation();
+                doSelectTerritory(name);
+            }
+        }, true);
+    }
+}
+
+bindMapEvents();
 
 poll();
 schedulePoll();

@@ -56,6 +56,13 @@ function muteColor(hex, pct = 0.25) {
     return '#' + [r, g, b].map(x => Math.min(255, x).toString(16).padStart(2, '0')).join('');
 }
 
+function getTerritoryName(el) {
+    return (el && (el.getAttribute('data-name') || el.id)) || '';
+}
+function getTerrElements(name) {
+    return document.querySelectorAll('#map-wrap [data-name="' + name + '"]');
+}
+
 const PHASE_ICON = { lobby:'🎲', draft:'🎲', reinforce:'➕', attack:'⚔️', fortify:'➡️', end:'🏆' };
 const PHASE_LABEL = { lobby:'Lobby', draft:'Draft', reinforce:'Reinforce', attack:'Attack', fortify:'Fortify', end:'Game Over' };
 const PHASE_ORDER = ['reinforce','attack','fortify'];
@@ -105,49 +112,59 @@ function positionPhaseIndicator() {
         }
     }
 }
+let lastRenderedPhase = null;
 function renderPhaseSteps(phase) {
     const c = document.getElementById('phase-steps');
-    const idx = PHASE_ORDER.indexOf(phase);
-    const stepsHtml = PHASE_ORDER.map((p, i) => {
-        let cls = 'phase-step';
-        if (p === phase) cls += ' active'; else if (i < idx) cls += ' done';
-        const arrow = i < PHASE_ORDER.length - 1 ? '<span class="phase-step-arrow">▸</span>' : '';
-        return `<span class="${cls}">${PHASE_ICON[p]} ${PHASE_LABEL[p]}</span>${arrow}`;
-    }).join('');
-    c.innerHTML = '<span class="phase-steps-indicator" aria-hidden="true"></span>' + stepsHtml;
+    if (phase !== lastRenderedPhase) {
+        lastRenderedPhase = phase;
+        const idx = PHASE_ORDER.indexOf(phase);
+        const stepsHtml = PHASE_ORDER.map((p, i) => {
+            let cls = 'phase-step';
+            if (p === phase) cls += ' active'; else if (i < idx) cls += ' done';
+            const arrow = i < PHASE_ORDER.length - 1 ? '<span class="phase-step-arrow">▸</span>' : '';
+            return `<span class="${cls}">${PHASE_ICON[p]} ${PHASE_LABEL[p]}</span>${arrow}`;
+        }).join('');
+        c.innerHTML = '<span class="phase-steps-indicator" aria-hidden="true"></span>' + stepsHtml;
+    }
     positionPhaseIndicator();
     requestAnimationFrame(() => { requestAnimationFrame(positionPhaseIndicator); });
 }
 
 function ensureTerritoryGlowLayer() {
-    const layer = document.querySelector('#layer4');
-    if (!layer) return;
-    let glowsGroup = document.getElementById('territory-glows');
-    if (!glowsGroup) {
-        glowsGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-        glowsGroup.id = 'territory-glows';
-        glowsGroup.style.pointerEvents = 'none';
-        layer.insertBefore(glowsGroup, layer.firstChild);
-    }
-    const ns = 'http://www.w3.org/2000/svg';
     const currentPid = G.turn ? parseInt(G.turn.current_player_id) : null;
-    document.querySelectorAll('.territory').forEach(el => {
-        const name = el.id;
-        const t = G.territories[name];
-        const owner = t ? G.players.find(p => parseInt(p.id) === parseInt(t.owner_player_id)) : null;
-        const fillColor = owner ? muteColor(owner.color) : '#dadce0';
-        const isCurrentPlayer = owner && currentPid !== null && parseInt(owner.id) === currentPid;
-        let glowPath = glowsGroup.querySelector('#glow-' + name);
-        if (!glowPath) {
-            glowPath = document.createElementNS(ns, 'path');
-            glowPath.id = 'glow-' + name;
-            glowPath.setAttribute('d', el.getAttribute('d') || '');
-            glowPath.setAttribute('stroke', 'none');
-            glowPath.setAttribute('filter', 'url(#territory-glow)');
-            glowsGroup.appendChild(glowPath);
+    document.querySelectorAll('#map-wrap .map-svg-wrap svg').forEach(svg => {
+        const layer = svg.querySelector('[id^="layer4"]');
+        if (!layer) return;
+        const filterEl = svg.querySelector('filter[id^="territory-glow"]');
+        const filterId = filterEl ? filterEl.id : 'territory-glow';
+        const glowsId = 'territory-glows' + (filterId !== 'territory-glow' ? filterId.replace('territory-glow', '') : '');
+        let glowsGroup = svg.querySelector('#' + glowsId);
+        if (!glowsGroup) {
+            glowsGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+            glowsGroup.id = glowsId;
+            glowsGroup.style.pointerEvents = 'none';
+            layer.insertBefore(glowsGroup, layer.firstChild);
         }
-        glowPath.setAttribute('fill', fillColor);
-        glowPath.setAttribute('class', isCurrentPlayer ? 'glow-current-player' : '');
+        const ns = 'http://www.w3.org/2000/svg';
+        svg.querySelectorAll('.territory').forEach(el => {
+            const name = getTerritoryName(el);
+            const t = G.territories[name];
+            const owner = t ? G.players.find(p => parseInt(p.id) === parseInt(t.owner_player_id)) : null;
+            const fillColor = owner ? muteColor(owner.color) : '#dadce0';
+            const isCurrentPlayer = owner && currentPid !== null && parseInt(owner.id) === currentPid;
+            const glowPathId = 'glow-' + el.id;
+            let glowPath = glowsGroup.querySelector('#' + glowPathId);
+            if (!glowPath) {
+                glowPath = document.createElementNS(ns, 'path');
+                glowPath.id = glowPathId;
+                glowPath.setAttribute('d', el.getAttribute('d') || '');
+                glowPath.setAttribute('stroke', 'none');
+                glowPath.setAttribute('filter', 'url(#' + filterId + ')');
+                glowsGroup.appendChild(glowPath);
+            }
+            glowPath.setAttribute('fill', fillColor);
+            glowPath.setAttribute('class', isCurrentPlayer ? 'glow-current-player' : '');
+        });
     });
 }
 
@@ -158,9 +175,14 @@ function render() {
 
     ensureTerritoryGlowLayer();
 
+    const topbar = document.getElementById('topbar');
+    if (topbar) {
+        topbar.style.setProperty('--topbar-player-color', cp?.color || 'var(--accent)');
+        topbar.classList.toggle('your-turn', myTurn);
+    }
     const pd = document.getElementById('phase-display');
     if (G.status === 'ended') pd.innerHTML = '🏆 <span style="color:var(--win)">Game Over!</span>';
-    else if (myTurn) pd.innerHTML = '👑 <span style="color:var(--accent)">YOUR TURN</span>';
+    else if (myTurn) pd.innerHTML = '<span style="color:var(--text)">Your turn</span>';
     else pd.innerHTML = (cp ? escapeHtml(cp.emoji) + ' ' + escapeHtml(cp.username) : '???');
 
     renderPhaseSteps(phase);
@@ -181,7 +203,7 @@ function render() {
             <span class="p-pip" style="background:${p.color}"></span>
             <span class="p-emoji">${escapeHtml(p.emoji)}</span>
             <div>
-                <div class="p-name">${escapeHtml(p.username)}${parseInt(p.id)===MY_PID?' <small style="color:var(--dim)">(you)</small>':''}${isCurrent?' 👑':''}</div>
+                <div class="p-name">${escapeHtml(p.username)}${parseInt(p.id)===MY_PID?' <small style="color:var(--dim)">(you)</small>':''}</div>
                 <div class="p-stats">🗺️ ${myTerrs.length} · ⚔️ ${totalArmies}</div>
             </div>
         </div>`;
@@ -190,7 +212,8 @@ function render() {
     document.getElementById('action-hint').innerHTML = '🧪 Preview demos ▸';
 
     document.querySelectorAll('.territory').forEach(el => {
-        const t = G.territories[el.id];
+        const name = getTerritoryName(el);
+        const t = G.territories[name];
         if (!t) return;
         const owner = G.players.find(p => parseInt(p.id) === parseInt(t.owner_player_id));
         el.style.fill = owner ? muteColor(owner.color) : 'var(--border)';
@@ -201,62 +224,64 @@ function render() {
 }
 
 function renderArmyLabels() {
-    const svg = document.querySelector('#map-wrap svg');
-    if (!svg) return;
-    const old = svg.querySelector('#army-label-group');
-    if (old) old.remove();
     const ns = 'http://www.w3.org/2000/svg';
-    const g = document.createElementNS(ns, 'g');
-    g.id = 'army-label-group';
-    g.style.pointerEvents = 'none';
-    document.querySelectorAll('.territory').forEach(el => {
-        const t = G.territories[el.id];
-        if (!t || parseInt(t.armies) < 1) return;
-        const bb = el.getBBox();
-        const cx = bb.x + bb.width/2, cy = bb.y + bb.height/2;
-        const owner = G.players.find(p => parseInt(p.id) === parseInt(t.owner_player_id));
-        const label = (owner ? owner.emoji : '') + ' ' + t.armies;
-        const name = el.id;
-        const territoryName = PRETTY[name] || name;
+    document.querySelectorAll('#map-wrap .map-svg-wrap svg').forEach((svg, copyIndex) => {
+        const old = svg.querySelector('[id^="army-label-group"]');
+        if (old) old.remove();
+        const suffix = copyIndex === 0 ? '' : '-copy-' + copyIndex;
+        const g = document.createElementNS(ns, 'g');
+        g.id = 'army-label-group' + suffix;
+        g.style.pointerEvents = 'none';
+        svg.querySelectorAll('.territory').forEach(el => {
+            const name = getTerritoryName(el);
+            const t = G.territories[name];
+            if (!t || parseInt(t.armies) < 1) return;
+            const bb = el.getBBox();
+            const cx = bb.x + bb.width/2, cy = bb.y + bb.height/2;
+            const owner = G.players.find(p => parseInt(p.id) === parseInt(t.owner_player_id));
+            const label = (owner ? owner.emoji : '') + ' ' + t.armies;
+            const terrId = el.id;
+            const territoryName = PRETTY[name] || name;
 
-        const wrap = document.createElementNS(ns, 'g');
-        wrap.setAttribute('data-territory', name);
-        wrap.style.pointerEvents = 'auto';
-        wrap.addEventListener('mouseenter', function() { this.classList.add('label-hover'); });
-        wrap.addEventListener('mouseleave', function() { this.classList.remove('label-hover'); });
-        wrap.addEventListener('click', function() { document.getElementById(this.getAttribute('data-territory'))?.click(); });
+            const wrap = document.createElementNS(ns, 'g');
+            wrap.setAttribute('data-territory', terrId);
+            wrap.style.pointerEvents = 'auto';
+            wrap.addEventListener('mouseenter', function() { this.classList.add('label-hover'); });
+            wrap.addEventListener('mouseleave', function() { this.classList.remove('label-hover'); });
+            wrap.addEventListener('click', function() { document.getElementById(this.getAttribute('data-territory'))?.click(); });
 
-        const nameText = document.createElementNS(ns, 'text');
-        nameText.setAttribute('x', cx); nameText.setAttribute('y', cy + 14);
-        nameText.setAttribute('class', 'army-label-name');
-        nameText.style.pointerEvents = 'none';
-        nameText.textContent = (territoryName || '').toUpperCase();
-        wrap.appendChild(nameText);
+            const nameText = document.createElementNS(ns, 'text');
+            nameText.setAttribute('x', cx); nameText.setAttribute('y', cy + 14);
+            nameText.setAttribute('class', 'army-label-name');
+            nameText.style.pointerEvents = 'none';
+            nameText.textContent = (territoryName || '').toUpperCase();
+            wrap.appendChild(nameText);
 
-        const rect = document.createElementNS(ns, 'rect');
-        rect.setAttribute('x', cx-17); rect.setAttribute('y', cy-7);
-        rect.setAttribute('width', 34); rect.setAttribute('height', 14);
-        rect.setAttribute('rx', 7); rect.setAttribute('ry', 7);
-        rect.setAttribute('class', 'army-label-bg');
-        rect.style.pointerEvents = 'none';
-        wrap.appendChild(rect);
-        const text = document.createElementNS(ns, 'text');
-        text.setAttribute('x', cx); text.setAttribute('y', cy);
-        text.setAttribute('class', 'army-label-text');
-        text.style.pointerEvents = 'none';
-        text.textContent = label;
-        wrap.appendChild(text);
+            const rect = document.createElementNS(ns, 'rect');
+            rect.setAttribute('x', cx-17); rect.setAttribute('y', cy-7);
+            rect.setAttribute('width', 34); rect.setAttribute('height', 14);
+            rect.setAttribute('rx', 7); rect.setAttribute('ry', 7);
+            rect.setAttribute('class', 'army-label-bg');
+            rect.style.pointerEvents = 'none';
+            wrap.appendChild(rect);
+            const text = document.createElementNS(ns, 'text');
+            text.setAttribute('x', cx); text.setAttribute('y', cy);
+            text.setAttribute('class', 'army-label-text');
+            text.style.pointerEvents = 'none';
+            text.textContent = label;
+            wrap.appendChild(text);
 
-        g.appendChild(wrap);
+            g.appendChild(wrap);
+        });
+        svg.appendChild(g);
     });
-    svg.appendChild(g);
 }
 
 // ===== TERRITORY ACTION CARD =====
 function closeTerrCard() {
     document.getElementById('terr-card').style.display = 'none';
     selectedTerr = null;
-    document.querySelectorAll('.territory').forEach(e => e.classList.remove('sel','atk','frt'));
+    document.querySelectorAll('#map-wrap .territory').forEach(e => e.classList.remove('sel','atk','frt','dd-hover'));
 }
 
 function renderTerrCard(name) {
@@ -347,28 +372,212 @@ function renderTerrCard(name) {
 function toggleDD(id) { const el = document.getElementById(id); if (el) el.classList.toggle('is-active'); }
 
 function hlTerr(name) {
-    const el = document.getElementById(name);
-    if (el) { el.parentNode.appendChild(el); el.classList.add('dd-hover'); }
+    getTerrElements(name).forEach(el => { el.parentNode.appendChild(el); el.classList.add('dd-hover'); });
 }
 function unhlTerr(name) {
-    const el = document.getElementById(name);
-    if (el) el.classList.remove('dd-hover');
+    getTerrElements(name).forEach(el => el.classList.remove('dd-hover'));
 }
 document.addEventListener('click', (e) => { if (!e.target.closest('.dropdown')) document.querySelectorAll('.dropdown.is-active').forEach(d => d.classList.remove('is-active')); });
 
-function onTerrClick(e) {
-    const el = e.currentTarget;
-    const name = el.id;
+function getTerritoryNameFromElement(el) {
+    if (!el) return '';
+    var path = el.closest?.('.territory');
+    if (path) return getTerritoryName(path);
+    var label = el.closest?.('g[data-territory]');
+    if (label) return label.getAttribute('data-territory') || '';
+    return '';
+}
+
+var lastMapHoverTerrPreview = null;
+function clearMapHoverPreview() {
+    if (lastMapHoverTerrPreview) {
+        getTerrElements(lastMapHoverTerrPreview).forEach(function(el) {
+            el.classList.remove('terr-hover');
+            var svg = el.closest('svg');
+            if (svg) svg.querySelector('g[data-territory="' + el.id + '"]')?.classList.remove('label-hover');
+        });
+        lastMapHoverTerrPreview = null;
+    }
+}
+function setMapHoverPreview(name) {
+    if (name === lastMapHoverTerrPreview) return;
+    clearMapHoverPreview();
+    if (!name) return;
+    lastMapHoverTerrPreview = name;
+    getTerrElements(name).forEach(function(el) {
+        el.classList.add('terr-hover');
+        var svg = el.closest('svg');
+        if (svg) svg.querySelector('g[data-territory="' + el.id + '"]')?.classList.add('label-hover');
+    });
+}
+
+function doSelectTerritoryPreview(name) {
     if (!name) return;
     selectedTerr = name;
-    document.querySelectorAll('.territory').forEach(x => x.classList.remove('sel','atk','frt'));
-    el.classList.add('sel');
+    document.querySelectorAll('#map-wrap .territory').forEach(function(x) { x.classList.remove('sel','atk','frt','dd-hover'); });
+    getTerrElements(name).forEach(function(elt) { elt.classList.add('sel'); });
     renderTerrCard(name);
 }
+
+function bindMapEvents() {
+    document.querySelectorAll('#map-wrap .territory').forEach(el => {
+        el.addEventListener('click', onTerrClick);
+        el.addEventListener('mouseenter', function() { this.parentNode.appendChild(this); });
+        el.addEventListener('mouseenter', function() {
+            const svg = this.closest('svg');
+            if (svg) svg.querySelector('g[data-territory="' + this.id + '"]')?.classList.add('label-hover');
+        });
+        el.addEventListener('mouseleave', function() {
+            const svg = this.closest('svg');
+            if (svg) svg.querySelector('g[data-territory="' + this.id + '"]')?.classList.remove('label-hover');
+        });
+    });
+
+    var viewport = document.getElementById('map-viewport');
+    if (viewport) {
+        viewport.addEventListener('mousemove', function(e) {
+            var under = document.elementFromPoint(e.clientX, e.clientY);
+            var name = getTerritoryNameFromElement(under);
+            setMapHoverPreview(name);
+        });
+        viewport.addEventListener('mouseleave', clearMapHoverPreview);
+        function handleViewportPointer(e) {
+            var under = document.elementFromPoint(e.clientX, e.clientY);
+            var name = getTerritoryNameFromElement(under);
+            if (name) {
+                e.preventDefault();
+                e.stopPropagation();
+                doSelectTerritoryPreview(name);
+            }
+        }
+        viewport.addEventListener('mousedown', handleViewportPointer, true);
+        viewport.addEventListener('click', handleViewportPointer, true);
+    }
+}
+
+function onTerrClick(e) {
+    const el = e.currentTarget;
+    const name = getTerritoryName(el);
+    if (!name) return;
+    selectedTerr = name;
+    document.querySelectorAll('#map-wrap .territory').forEach(x => x.classList.remove('sel','atk','frt','dd-hover'));
+    getTerrElements(name).forEach(elt => elt.classList.add('sel'));
+    renderTerrCard(name);
+}
+
+// ===== PARTICLE EFFECTS (preview) =====
+function getTerritoryCenterInViewport(territoryName) {
+    const viewport = document.getElementById('map-viewport');
+    const svg = viewport && viewport.querySelector('.map-svg-wrap svg');
+    const path = svg && svg.querySelector('.territory[data-name="' + territoryName + '"]');
+    if (!path || !svg) return null;
+    const bb = path.getBBox();
+    const cx = bb.x + bb.width / 2, cy = bb.y + bb.height / 2;
+    const pt = svg.createSVGPoint();
+    pt.x = cx;
+    pt.y = cy;
+    const screenPt = pt.matrixTransform(path.getScreenCTM());
+    const vpRect = viewport.getBoundingClientRect();
+    return { x: screenPt.x - vpRect.left, y: screenPt.y - vpRect.top };
+}
+
+function playReinforceParticles(territoryName, count, color) {
+    const center = getTerritoryCenterInViewport(territoryName);
+    const layer = document.getElementById('effect-layer');
+    if (!center || !layer) return;
+    const num = Math.min(count || 5, 22);
+    const spreadX = 40;
+    for (let i = 0; i < num; i++) {
+        const el = document.createElement('span');
+        el.className = 'reinforce-particle';
+        const rx = (Math.random() - 0.5) * spreadX;
+        const drift = (Math.random() - 0.5) * 12;
+        const dropY = center.y + (Math.random() - 0.5) * 18;
+        el.style.left = center.x + (Math.random() - 0.5) * 30 + 'px';
+        el.style.top = '0';
+        el.style.background = color || 'var(--accent)';
+        el.style.setProperty('--rx', rx + 'px');
+        el.style.setProperty('--dy', dropY + 'px');
+        el.style.setProperty('--drift', drift + 'px');
+        el.style.animationDelay = (i * 0.04) + 's';
+        layer.appendChild(el);
+        setTimeout(() => el.remove(), 2000);
+    }
+}
+
+function playFortifyParticles(fromName, toName, count, color) {
+    const A = getTerritoryCenterInViewport(fromName);
+    const B = getTerritoryCenterInViewport(toName);
+    const layer = document.getElementById('effect-layer');
+    if (!A || !B || !layer) return;
+    const num = Math.min(Math.max(1, count), 12);
+    const midX = (A.x + B.x) / 2;
+    const midY = (A.y + B.y) / 2;
+    const ctrlY = Math.min(A.y, B.y) - 40;
+    for (let i = 0; i < num; i++) {
+        const t = i / (num + 1);
+        const mx = A.x + (B.x - A.x) * 0.5 + (Math.random() - 0.5) * 20;
+        const my = ctrlY + (Math.random() - 0.5) * 15;
+        const el = document.createElement('span');
+        el.className = 'fortify-particle';
+        el.style.left = '0';
+        el.style.top = '0';
+        el.style.background = color || 'var(--accent)';
+        el.style.setProperty('--ax', A.x + (Math.random() - 0.5) * 8 + 'px');
+        el.style.setProperty('--ay', A.y + (Math.random() - 0.5) * 8 + 'px');
+        el.style.setProperty('--bx', B.x + (Math.random() - 0.5) * 8 + 'px');
+        el.style.setProperty('--by', B.y + (Math.random() - 0.5) * 8 + 'px');
+        el.style.setProperty('--mx', mx + 'px');
+        el.style.setProperty('--my', my + 'px');
+        el.style.animationDelay = (i * 0.08) + 's';
+        layer.appendChild(el);
+        setTimeout(() => el.remove(), 2200);
+    }
+}
+
+// ===== AUDIO =====
+function playS(key) { try { window.RiskzenAudio && window.RiskzenAudio.playSound(key); } catch(e) {} }
+function playM(key, opts) { try { window.RiskzenAudio && window.RiskzenAudio.playMusic(key, opts); } catch(e) {} }
 
 // ===== DEMO FUNCTIONS =====
 function rand(a,b) { return Math.floor(Math.random()*(b-a+1))+a; }
 function pick(arr) { return arr[Math.floor(Math.random()*arr.length)]; }
+
+function demoReinforce() {
+    const tn = pick(ALL_TERRITORIES);
+    const t = G.territories[tn];
+    if (!t) return;
+    const owner = G.players.find(p => parseInt(p.id) === parseInt(t.owner_player_id));
+    const add = rand(1, 3);
+    G.territories[tn].armies = parseInt(t.armies) + add;
+    playS('reinforce');
+    render();
+    playReinforceParticles(tn, add * 6, owner ? owner.color : null);
+    toast(`➕ Placed ${add} in <strong>${PRETTY[tn]}</strong>`, 2500);
+}
+
+function demoFortify() {
+    const from = pick(ALL_TERRITORIES);
+    const fromT = G.territories[from];
+    if (!fromT || parseInt(fromT.armies) < 2) { toast('Need 2+ armies to fortify (demo)'); return; }
+    const neighbors = ADJ[from] || [];
+    const mine = neighbors.filter(n => {
+        const t = G.territories[n];
+        return t && parseInt(t.owner_player_id) === parseInt(fromT.owner_player_id);
+    });
+    if (!mine.length) { toast('Pick a territory with friendly neighbor (demo)'); return; }
+    const to = pick(mine);
+    const toT = G.territories[to];
+    const move = Math.min(rand(1, 3), parseInt(fromT.armies) - 1, 5);
+    if (move < 1) return;
+    G.territories[from].armies = parseInt(fromT.armies) - move;
+    G.territories[to].armies = parseInt(toT.armies) + move;
+    playS('phase');
+    const owner = G.players.find(p => parseInt(p.id) === parseInt(fromT.owner_player_id));
+    render();
+    playFortifyParticles(from, to, move, owner ? owner.color : null);
+    toast(`➡️ Moved ${move} to <strong>${PRETTY[to]}</strong>`, 2500);
+}
 
 function demoRollDice() {
     const na=rand(1,3), nd=rand(1,2);
@@ -377,6 +586,7 @@ function demoRollDice() {
     let al=0,dl=0;
     for(let i=0;i<Math.min(att.length,def.length);i++){if(att[i]>def[i])dl++;else al++;}
     const won=dl>=al;
+    playS('dice_roll');
     const ov=document.getElementById('dice-overlay');
     ov.classList.remove('show'); void ov.offsetWidth;
     document.getElementById('dice-attacker').innerHTML=att.map(()=>'<div class="big-die att rolling">?</div>').join('');
@@ -387,6 +597,8 @@ function demoRollDice() {
     ov.classList.add('show');
     const rollDuration=800+Math.random()*2200;
     setTimeout(()=>{
+        playS('dice_reveal');
+        playS(won ? 'attack_win' : 'attack_lose');
         document.getElementById('dice-attacker').innerHTML=att.map(n=>`<div class="big-die att">${n}</div>`).join('');
         document.getElementById('dice-defender').innerHTML=def.map(n=>`<div class="big-die def">${n}</div>`).join('');
         res.className='dice-result '+(won?'win':'lose');
@@ -398,18 +610,21 @@ function demoRollDice() {
 function closeDice(){document.getElementById('dice-overlay').classList.remove('show');}
 
 function demoConquest() {
-    const tn=pick(ALL_TERRITORIES);const el=document.getElementById(tn);if(!el)return;
+    playS('conquest');
+    const tn=pick(ALL_TERRITORIES);
+    const els = getTerrElements(tn);
+    if (!els.length) return;
     const oldO=parseInt(G.territories[tn].owner_player_id);
     const newO=pick(G.players.map(p=>parseInt(p.id)).filter(id=>id!==oldO));
     const no=G.players.find(p=>parseInt(p.id)===newO);
     G.territories[tn].owner_player_id=newO;G.territories[tn].armies=rand(1,3);
-    el.classList.remove('conquered');void el.offsetWidth;el.classList.add('conquered');
-    setTimeout(()=>el.classList.remove('conquered'),2000);
+    els.forEach(el => { el.classList.remove('conquered'); void el.offsetWidth; el.classList.add('conquered'); setTimeout(()=>el.classList.remove('conquered'),2000); });
     render(); toast(`🏰 ${escapeHtml(no.emoji)} ${escapeHtml(no.username)} conquered <strong>${PRETTY[tn]}</strong>!`,3000);
 }
 
 const CARD_TYPES=[{type:'infantry',icon:'🗡️',label:'Infantry'},{type:'cavalry',icon:'🐴',label:'Cavalry'},{type:'artillery',icon:'💣',label:'Artillery'},{type:'wild',icon:'🌟',label:'Wild Card'}];
 function demoCard() {
+    playS('card_earned');
     const card=pick(CARD_TYPES);const tn=card.type==='wild'?null:pick(ALL_TERRITORIES);
     const inner=document.getElementById('card-inner');inner.className=card.type;
     document.getElementById('card-type-icon').textContent=card.icon;
@@ -422,6 +637,7 @@ function closeCard(){document.getElementById('card-overlay').classList.remove('s
 
 let phaseIdx=0;
 function demoPhase() {
+    playS('phase');
     phaseIdx=(phaseIdx+1)%PHASE_ORDER.length;
     G.turn.phase=PHASE_ORDER[phaseIdx];
     if(phaseIdx===0){const ids=G.players.map(p=>parseInt(p.id));const ci=ids.indexOf(parseInt(G.turn.current_player_id));G.turn.current_player_id=ids[(ci+1)%ids.length];}
@@ -433,6 +649,8 @@ function demoPhase() {
 function demoToast(){toast(pick(['➕ Army placed (4 left)','⚔️ Need 2+ armies','🚫 Not your territory!','🏰 Conquered Alaska!','🃏 Card earned!','➡️ Moved 3 armies','⏳ Waiting...','👑 Your turn!','🎲 Rolling dice...','🛡️ Defense holds!']),3000);}
 
 function demoGameOver() {
+    playM('victory');
+    playS('victory_sting');
     const w=pick(G.players);
     document.getElementById('go-emoji').textContent=w.emoji;
     document.getElementById('go-name').textContent=w.username;
@@ -442,15 +660,7 @@ function demoGameOver() {
 function closeGameOver(){document.getElementById('gameover-overlay').classList.remove('show');}
 
 // ===== INIT =====
-document.querySelectorAll('.territory').forEach(el => {
-    el.addEventListener('click', onTerrClick);
-    el.addEventListener('mouseenter', function(){ this.parentNode.appendChild(this); });
-    el.addEventListener('mouseenter', function() {
-        document.querySelector('#army-label-group g[data-territory="' + this.id + '"]')?.classList.add('label-hover');
-    });
-    el.addEventListener('mouseleave', function() {
-        document.querySelector('#army-label-group g[data-territory="' + this.id + '"]')?.classList.remove('label-hover');
-    });
-});
+bindMapEvents();
 render();
+playM('lobby', { loop: true });
 if (window.innerWidth > 900) toggleDrawer();

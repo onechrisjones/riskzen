@@ -5,6 +5,13 @@ $pdo = new PDO('sqlite:' . $DB_PATH);
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $pdo->exec('PRAGMA foreign_keys = ON');
 
+// One-time migration: add players.active for "kill player" (skip all future turns)
+try {
+    $pdo->exec('ALTER TABLE players ADD COLUMN active INTEGER DEFAULT 1');
+} catch (Throwable $e) {
+    // Column already exists
+}
+
 header('Content-Type: application/json');
 $action = $_GET['action'] ?? $_POST['action'] ?? '';
 
@@ -449,8 +456,15 @@ function advance_turn($pdo, $gid) {
     $g = get_game_state($pdo, $gid);
     $players = $g['players'];
     $current = (int) $g['turn']['current_player_id'];
-    $ids = array_column($players, 'id');
+    // Only consider active players (not "killed") for turn order
+    $ids = [];
+    foreach ($players as $p) {
+        if (isset($p['active']) && (int)$p['active'] === 0) continue;
+        $ids[] = (int)$p['id'];
+    }
+    if (empty($ids)) return;
     $idx = array_search($current, $ids);
+    if ($idx === false) $idx = -1;
     for ($i = 1; $i <= count($ids); $i++) {
         $next_idx = ($idx + $i) % count($ids);
         $next_pid = $ids[$next_idx];
@@ -464,6 +478,34 @@ function advance_turn($pdo, $gid) {
             return;
         }
     }
+}
+
+// ===== ADMIN: SKIP CURRENT TURN (once) =====
+if ($action === 'admin_skip_turn') {
+    if (empty($_SESSION['admin_auth'])) json_err('Admin only');
+    $gid = (int) ($_GET['game_id'] ?? $_POST['game_id'] ?? 0);
+    if (!$gid) json_err('game_id required');
+    $g = get_game_state($pdo, $gid);
+    if (!$g) json_err('Game not found');
+    if ($g['status'] !== 'active') json_err('Game not active');
+    advance_turn($pdo, $gid);
+    $g2 = get_game_state($pdo, $gid);
+    json_ok(['current_player_id' => (int)($g2['turn']['current_player_id'] ?? 0)]);
+}
+
+// ===== ADMIN: KILL PLAYER (skip all future turns) =====
+if ($action === 'admin_kill_player') {
+    if (empty($_SESSION['admin_auth'])) json_err('Admin only');
+    $gid = (int) ($_GET['game_id'] ?? $_POST['game_id'] ?? 0);
+    $pid = (int) ($_GET['player_id'] ?? $_POST['player_id'] ?? 0);
+    if (!$gid || !$pid) json_err('game_id and player_id required');
+    $stmt = $pdo->prepare("SELECT id FROM players WHERE id = ? AND game_id = ?");
+    $stmt->execute([$pid, $gid]);
+    if (!$stmt->fetch()) json_err('Player not in game');
+    $pdo->prepare("UPDATE players SET active = 0 WHERE id = ? AND game_id = ?")->execute([$pid, $gid]);
+    $g = get_game_state($pdo, $gid);
+    if ((int)($g['turn']['current_player_id'] ?? 0) === $pid) advance_turn($pdo, $gid);
+    json_ok();
 }
 
 json_err('Unknown action: ' . $action);

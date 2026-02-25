@@ -36,7 +36,9 @@ $turn = ['current_player_id'=>1,'phase'=>'reinforce'];
 
 // Inline SVG with injected fills + glow filter (same as game.php)
 $svg = file_get_contents(__DIR__ . '/assets/risk_map.svg');
-$svg = preg_replace('/<svg([^>]*)>/', '<svg$1><defs><filter id="territory-glow" color-interpolation-filters="sRGB" x="-50%" y="-50%" width="200%" height="200%" filterUnits="objectBoundingBox"><feGaussianBlur in="SourceGraphic" stdDeviation="8" result="blur"/></filter></defs>', $svg, 1);
+$svg = preg_replace('/width="[^"]*"/', '', $svg, 1);
+$svg = preg_replace('/height="[^"]*"/', '', $svg, 1);
+$svg = preg_replace('/<svg([^>]*)>/', '<svg$1 style="background:transparent" preserveAspectRatio="xMidYMid meet"><defs><filter id="territory-glow" color-interpolation-filters="sRGB" x="-50%" y="-50%" width="200%" height="200%" filterUnits="objectBoundingBox"><feGaussianBlur in="SourceGraphic" stdDeviation="8" result="blur"/></filter></defs>', $svg, 1);
 $svg = str_replace('fill="#FFFFFF"', 'fill="none"', $svg);
 $svg = str_replace('stroke="#000000"', 'stroke="none"', $svg);
 $svg = preg_replace('/opacity="[^"]*"/', 'opacity="1"', $svg);
@@ -70,6 +72,12 @@ foreach ($territories as $tname => $t) {
         <button onclick="toggleDrawer()" class="drawer-close">✕</button>
     </div>
     <div id="player-list"></div>
+    <div class="drawer-audio-buttons">
+        <div class="buttons has-addons">
+            <button type="button" id="btn-sound" class="button is-small is-success" title="Sound effects on">🔊 Sound</button>
+            <button type="button" id="btn-music" class="button is-small is-success" title="Music on">♪ Music</button>
+        </div>
+    </div>
 </aside>
 <div id="drawer-overlay" onclick="toggleDrawer()"></div>
 
@@ -80,18 +88,22 @@ foreach ($territories as $tname => $t) {
 </div>
 
 <div id="map-wrap">
-    <div class="water-bg" aria-hidden="true"><?php
+    <div id="map-viewport">
+        <?php
+        $waterHtml = '<div class="water-bg" aria-hidden="true">';
         if (!empty($WATER_PARTICLES_ENABLED)) {
             for ($i = 0; $i < 5600; $i++) {
                 $s = ($i * 257 + 31) % 5600;
                 $x = ($s % 97) + (($s % 7) / 7.0) * 2 + 1;
                 $y = ((int)($s / 97) / 57.0) * 91 + (($s % 11) / 11.0) * 2 + 2;
                 $delay = (($i * 2) % 200) / 10 - 10;
-                echo '<span class="particle" style="left:' . $x . '%;top:' . $y . '%;animation-delay:' . $delay . 's"></span>';
+                $waterHtml .= '<span class="particle" style="left:' . $x . '%;top:' . $y . '%;animation-delay:' . $delay . 's"></span>';
             }
         }
-    ?></div>
-    <?= $svg ?>
+        $waterHtml .= '</div>';
+        echo $waterHtml . '<div class="map-svg-wrap">' . $svg . '</div><div id="effect-layer" class="effect-layer" aria-hidden="true"></div>';
+        ?>
+    </div>
 </div>
 
 <!-- TERRITORY ACTION CARD -->
@@ -104,6 +116,8 @@ foreach ($territories as $tname => $t) {
     <div id="action-hint"></div>
     <div class="action-btns">
         <div id="dice-display"></div>
+        <button class="button is-small is-outlined demo-btn" onclick="demoReinforce()" title="Reinforce: rain troops">➕ Reinforce</button>
+        <button class="button is-small is-outlined demo-btn" onclick="demoFortify()" title="Fortify: move troops A→B">➡️ Fortify</button>
         <button class="button is-small is-outlined demo-btn" onclick="demoRollDice()" title="Dice roll">🎲 Roll Dice</button>
         <button class="button is-small is-outlined demo-btn" onclick="demoConquest()" title="Territory conquered">🏰 Conquest</button>
         <button class="button is-small is-outlined demo-btn" onclick="demoCard()" title="Conquest card earned">🃏 Card</button>
@@ -157,6 +171,7 @@ const PLAYERS_INIT = <?= json_encode($players) ?>;
 const TERRITORIES_INIT = <?= json_encode($territories) ?>;
 const TURN_INIT = <?= json_encode($turn) ?>;
 </script>
+<script src="scripts/audio.js"></script>
 <script src="scripts/preview.js"></script>
 </body>
 </html>
